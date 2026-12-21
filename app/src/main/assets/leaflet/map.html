@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <link rel="stylesheet" href="https://appassets.orladigital.app/leaflet.css" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #eef2f4;
+      -webkit-user-select: none;
+      user-select: none;
+      font-family: sans-serif;
+    }
+    #map {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      width: 100vw;
+      height: 100vh;
+      background: #eef2f4;
+    }
+    .leaflet-container {
+      background: #eef2f4 !important;
+    }
+    .leaflet-control-attribution {
+      font-size: 9px !important;
+      background: rgba(255,255,255,0.9) !important;
+      padding: 1px 4px !important;
+      color: #334155 !important;
+    }
+    .leaflet-control-zoom {
+      margin-bottom: 44px !important;
+      margin-right: 10px !important;
+    }
+    .cluster-pill {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 14px;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+    }
+    .gps-pulse-wrap {
+      position: relative;
+      width: 24px;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .gps-pulse-ring {
+      position: absolute;
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      background: rgba(14, 116, 144, 0.28);
+      animation: orlaPulse 1.8s ease-out infinite;
+    }
+    .gps-pulse-dot {
+      position: relative;
+      width: 16px;
+      height: 16px;
+      border-radius: 999px;
+      background: #0e7490;
+      border: 3px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+    }
+    @keyframes orlaPulse {
+      0% { transform: scale(0.7); opacity: 0.9; }
+      100% { transform: scale(1.7); opacity: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <script src="https://appassets.orladigital.app/leaflet.js"></script>
+  <script>
+    (function() {
+      function reportError(msg) {
+        if (window.OrlaBridge && window.OrlaBridge.notifyError) {
+          window.OrlaBridge.notifyError(String(msg || 'Erro no mapa'));
+        }
+      }
+
+      window.onerror = function(msg, src, line) {
+        reportError('JS: ' + msg + ' (' + line + ')');
+      };
+
+      if (typeof L === 'undefined') {
+        reportError('Biblioteca Leaflet não carregou.');
+        return;
+      }
+
+      var defaultLat = -25.8185;
+      var defaultLng = -48.5322;
+
+      var map = L.map('map', {
+        center: [defaultLat, defaultLng],
+        zoom: 14,
+        zoomControl: false,
+        dragging: true,
+        touchZoom: true,
+        scrollWheelZoom: true,
+        tap: false
+      });
+
+      L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+      var tileLoadedCount = 0;
+      var primaryErrors = 0;
+      var fallbackErrors = 0;
+      var usingFallback = false;
+      var failTimer = null;
+
+      function clearFailTimer() {
+        if (failTimer) {
+          clearTimeout(failTimer);
+          failTimer = null;
+        }
+      }
+
+      function markTileLoaded() {
+        tileLoadedCount++;
+        clearFailTimer();
+        if (tileLoadedCount === 1 && window.OrlaBridge && window.OrlaBridge.notifyTileLoaded) {
+          window.OrlaBridge.notifyTileLoaded();
+        }
+      }
+
+      var primaryLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png', {
+        subdomains: 'abcd',
+        tileSize: 256,
+        minZoom: 2,
+        maxZoom: 19,
+        detectRetina: false,
+        attribution: '&copy; OpenStreetMap &copy; CARTO'
+      });
+
+      var fallbackLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        tileSize: 256,
+        minZoom: 2,
+        maxZoom: 19,
+        detectRetina: false,
+        attribution: '&copy; OpenStreetMap'
+      });
+
+      function switchToOsmFallback() {
+        if (usingFallback) return;
+        usingFallback = true;
+        try { map.removeLayer(primaryLayer); } catch (e) {}
+        fallbackLayer.on('tileload', markTileLoaded);
+        fallbackLayer.on('tileerror', function() {
+          fallbackErrors++;
+          if (tileLoadedCount === 0 && fallbackErrors >= 4) {
+            reportError('Não foi possível baixar tiles do OpenStreetMap.');
+          }
+        });
+        fallbackLayer.addTo(map);
+      }
+
+      primaryLayer.on('tileload', markTileLoaded);
+      primaryLayer.on('tileerror', function() {
+        primaryErrors++;
+        if (tileLoadedCount === 0 && primaryErrors >= 2) {
+          switchToOsmFallback();
+        }
+      });
+      primaryLayer.addTo(map);
+
+      var clusterLayer = L.layerGroup().addTo(map);
+      var gpsMarker = null;
+      var gpsCircle = null;
+      var hasAutoCentered = false;
+
+      window.invalidateOrlaSize = function() {
+        try {
+          map.invalidateSize(true);
+        } catch (e) {}
+      };
+
+      window.centerOrlaMap = function(tLat, tLng, zoom) {
+        if (Math.abs(tLat) < 0.01 && Math.abs(tLng) < 0.01) return;
+        map.invalidateSize(false);
+        map.setView([tLat, tLng], zoom || 16, { animate: true });
+      };
+
+      window.updateOrlaMap = function(jsonStr, hasGps, gpsLat, gpsLng, accuracyM) {
+        clusterLayer.clearLayers();
+        var items = [];
+        try { items = JSON.parse(jsonStr || '[]'); } catch (e) {}
+
+        items.forEach(function(c) {
+          var color = c.count >= 4 ? '#D62828' : (c.count >= 2 ? '#F26419' : '#B88600');
+          var fill = c.count >= 4 ? '#D62828' : (c.count >= 2 ? '#F26419' : '#F5B700');
+
+          L.circle([c.lat, c.lng], {
+            radius: 45,
+            color: '#ffffff',
+            weight: 2,
+            fillColor: fill,
+            fillOpacity: 0.45
+          }).on('click', function() {
+            if (window.OrlaBridge) window.OrlaBridge.onClusterClick(c.key);
+          }).addTo(clusterLayer);
+
+          var icon = L.divIcon({
+            className: '',
+            html: '<div class="cluster-pill" style="background:' + color + '">' + c.count + '</div>',
+            iconSize: [34, 34],
+            iconAnchor: [17, 17]
+          });
+          L.marker([c.lat, c.lng], { icon: icon })
+            .on('click', function() {
+              if (window.OrlaBridge) window.OrlaBridge.onClusterClick(c.key);
+            })
+            .addTo(clusterLayer);
+        });
+
+        if (gpsMarker) { map.removeLayer(gpsMarker); gpsMarker = null; }
+        if (gpsCircle) { map.removeLayer(gpsCircle); gpsCircle = null; }
+
+        var validGps = hasGps && !(Math.abs(gpsLat) < 0.01 && Math.abs(gpsLng) < 0.01);
+        if (validGps) {
+          var radius = Math.max(12, Math.min(accuracyM || 20, 120));
+          gpsCircle = L.circle([gpsLat, gpsLng], {
+            radius: radius,
+            color: '#0e7490',
+            weight: 1.5,
+            fillColor: '#0e7490',
+            fillOpacity: 0.16
+          }).addTo(map);
+
+          gpsMarker = L.marker([gpsLat, gpsLng], {
+            icon: L.divIcon({
+              className: '',
+              html: '<div class="gps-pulse-wrap"><div class="gps-pulse-ring"></div><div class="gps-pulse-dot"></div></div>',
+              iconSize: [24, 24],
+              iconAnchor: [12, 12]
+            })
+          }).bindPopup('Você está aqui').addTo(map);
+
+          if (!hasAutoCentered) {
+            hasAutoCentered = true;
+            map.setView([gpsLat, gpsLng], 16, { animate: false });
+          }
+        }
+      };
+
+      setTimeout(window.invalidateOrlaSize, 100);
+      setTimeout(window.invalidateOrlaSize, 400);
+      setTimeout(window.invalidateOrlaSize, 900);
+      window.addEventListener('resize', window.invalidateOrlaSize);
+
+      failTimer = setTimeout(function() {
+        if (tileLoadedCount === 0) {
+          if (!usingFallback) {
+            switchToOsmFallback();
+            failTimer = setTimeout(function() {
+              if (tileLoadedCount === 0) {
+                reportError('Tempo esgotado ao carregar o mapa. Verifique a internet.');
+              }
+            }, 7000);
+          } else {
+            reportError('Tempo esgotado ao carregar o mapa. Verifique a internet.');
+          }
+        }
+      }, 6500);
+
+      if (window.OrlaBridge && window.OrlaBridge.notifyReady) {
+        window.OrlaBridge.notifyReady();
+      }
+    })();
+  </script>
+</body>
+</html>
