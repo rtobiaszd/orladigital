@@ -43,11 +43,15 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Accept Android SDK licenses
-        run: yes | sdkmanager --licenses > /dev/null 2>&1 || true
+        run: |
+          SDK_MANAGER=$(command -v sdkmanager || ls /usr/local/lib/android/sdk/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$SDK_MANAGER" ]; then
+            echo "Using sdkmanager: $SDK_MANAGER"
+            yes | "$SDK_MANAGER" --licenses > /dev/null 2>&1 || true
+          else
+            echo "sdkmanager not found on PATH; continuing with pre-installed SDK."
+          fi
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
