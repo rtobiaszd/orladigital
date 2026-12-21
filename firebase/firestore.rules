@@ -1,0 +1,199 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMunicipioId(id) {
+      return id is string && id.size() >= 2 && id.size() <= 64 && id.matches('^[a-z0-9\\-]+$');
+    }
+
+    function isValidCategoria(cat) {
+      return cat is string && cat in [
+        'Milho Verde',
+        'Pastel',
+        'Queijo Coalho',
+        'Água de Coco',
+        'Picolé/Açaí',
+        'Cadeira/Guarda-sol'
+      ];
+    }
+
+    function isValidLatLng(lat, lng) {
+      return (lat is float || lat is int) && lat >= -90 && lat <= 90 &&
+             (lng is float || lng is int) && lng >= -180 && lng <= 180;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // --- Schema Validators ---
+    function isValidAmbulante(data) {
+      return isValidMunicipioId(data.municipio_id) &&
+        data.token_qr is string && data.token_qr.size() >= 3 && data.token_qr.size() <= 64 &&
+        data.nome_titular is string && data.nome_titular.size() >= 2 && data.nome_titular.size() <= 120 &&
+        data.cpf is string && data.cpf.size() >= 11 && data.cpf.size() <= 18 &&
+        isValidCategoria(data.categoria) &&
+        data.balneario_permitido is string && data.balneario_permitido.size() >= 2 && data.balneario_permitido.size() <= 80 &&
+        data.licenca_mensal_ativa is bool &&
+        data.validade_licenca is string && data.validade_licenca.size() == 10 &&
+        data.vigilancia_sanitaria_ok is bool &&
+        (!('ajudante_1' in data) || (data.ajudante_1 is string && data.ajudante_1.size() <= 120)) &&
+        (!('ajudante_2' in data) || (data.ajudante_2 is string && data.ajudante_2.size() <= 120)) &&
+        data.owner_uid is string && data.owner_uid.size() >= 1 && data.owner_uid.size() <= 128 &&
+        data.atualizado_em is timestamp && data.atualizado_em <= request.time;
+    }
+
+    function isValidPingDemanda(data) {
+      return isValidMunicipioId(data.municipio_id) &&
+        isValidCategoria(data.categoria) &&
+        (!('referencia' in data) || (data.referencia is string && data.referencia.size() <= 140)) &&
+        isValidLatLng(data.lat, data.lng) &&
+        data.user_uid is string && data.user_uid.size() >= 1 && data.user_uid.size() <= 128 &&
+        data.criado_em_ms is int && data.criado_em_ms > 0 &&
+        data.criado_em is timestamp && data.criado_em <= request.time;
+    }
+
+    function isValidLogFiscalizacao(data) {
+      return isValidMunicipioId(data.municipio_id) &&
+        data.ambulante_id is string && data.ambulante_id.size() >= 1 && data.ambulante_id.size() <= 128 &&
+        data.token_qr is string && data.token_qr.size() >= 1 && data.token_qr.size() <= 64 &&
+        data.fiscal_uid is string && data.fiscal_uid.size() >= 1 && data.fiscal_uid.size() <= 128 &&
+        data.status is string && data.status in ['REGULAR', 'ADVERTENCIA', 'IRREGULAR'] &&
+        (!('observacao' in data) || (data.observacao is string && data.observacao.size() <= 400)) &&
+        isValidLatLng(data.lat, data.lng) &&
+        data.criado_em is timestamp && data.criado_em <= request.time;
+    }
+
+    // --- Admin Registry (read own role only; provisioned server-side) ---
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && request.auth.uid == adminUid;
+      allow list, write: if false;
+    }
+
+    // --- Multi-Tenant Ambulantes ---
+    match /ambulantes/{ambulanteId} {
+      allow get: if isSignedIn() && isValidId(ambulanteId);
+      allow list: if isSignedIn() &&
+        resource.data.municipio_id is string &&
+        resource.data.municipio_id.size() >= 2;
+
+      allow create: if isSignedIn() &&
+        isValidId(ambulanteId) &&
+        incoming().keys().hasAll([
+          'municipio_id', 'token_qr', 'nome_titular', 'cpf', 'categoria',
+          'balneario_permitido', 'licenca_mensal_ativa', 'validade_licenca',
+          'vigilancia_sanitaria_ok', 'owner_uid', 'atualizado_em'
+        ]) &&
+        incoming().keys().hasOnly([
+          'municipio_id', 'token_qr', 'nome_titular', 'cpf', 'categoria',
+          'balneario_permitido', 'licenca_mensal_ativa', 'validade_licenca',
+          'vigilancia_sanitaria_ok', 'ajudante_1', 'ajudante_2',
+          'owner_uid', 'atualizado_em'
+        ]) &&
+        incoming().owner_uid == request.auth.uid &&
+        isValidAmbulante(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(ambulanteId) &&
+        isValidAmbulante(incoming()) &&
+        incoming().municipio_id == existing().municipio_id &&
+        incoming().owner_uid == existing().owner_uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'token_qr', 'nome_titular', 'cpf', 'categoria', 'balneario_permitido',
+          'licenca_mensal_ativa', 'validade_licenca', 'vigilancia_sanitaria_ok',
+          'ajudante_1', 'ajudante_2', 'atualizado_em'
+        ]) &&
+        (existing().owner_uid == request.auth.uid || isAdmin());
+
+      allow delete: if isSignedIn() &&
+        isValidId(ambulanteId) &&
+        (existing().owner_uid == request.auth.uid || isAdmin());
+    }
+
+    // --- Pings de Demanda (20-min logical window) ---
+    match /pings_demanda/{pingId} {
+      allow get: if isSignedIn() && isValidId(pingId);
+      allow list: if isSignedIn() &&
+        resource.data.municipio_id is string &&
+        resource.data.municipio_id.size() >= 2;
+
+      allow create: if isSignedIn() &&
+        isValidId(pingId) &&
+        incoming().keys().hasAll([
+          'municipio_id', 'categoria', 'lat', 'lng',
+          'user_uid', 'criado_em_ms', 'criado_em'
+        ]) &&
+        incoming().keys().hasOnly([
+          'municipio_id', 'categoria', 'referencia', 'lat', 'lng',
+          'user_uid', 'criado_em_ms', 'criado_em'
+        ]) &&
+        incoming().user_uid == request.auth.uid &&
+        isValidPingDemanda(incoming());
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() &&
+        isValidId(pingId) &&
+        (existing().user_uid == request.auth.uid || isAdmin());
+    }
+
+    // --- Logs de Fiscalização (immutable audit records) ---
+    match /logs_fiscalizacao/{logId} {
+      allow get: if isSignedIn() &&
+        isValidId(logId) &&
+        (existing().fiscal_uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+        (resource.data.fiscal_uid == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+        isValidId(logId) &&
+        incoming().keys().hasAll([
+          'municipio_id', 'ambulante_id', 'token_qr', 'fiscal_uid',
+          'status', 'lat', 'lng', 'criado_em'
+        ]) &&
+        incoming().keys().hasOnly([
+          'municipio_id', 'ambulante_id', 'token_qr', 'fiscal_uid',
+          'status', 'observacao', 'lat', 'lng', 'criado_em'
+        ]) &&
+        incoming().fiscal_uid == request.auth.uid &&
+        isValidLogFiscalizacao(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(logId) &&
+        isValidLogFiscalizacao(incoming()) &&
+        incoming().municipio_id == existing().municipio_id &&
+        incoming().ambulante_id == existing().ambulante_id &&
+        incoming().token_qr == existing().token_qr &&
+        incoming().fiscal_uid == existing().fiscal_uid &&
+        incoming().status == existing().status &&
+        incoming().criado_em == existing().criado_em &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['observacao']) &&
+        (existing().fiscal_uid == request.auth.uid || isAdmin());
+
+      allow delete: if isAdmin();
+    }
+  }
+}

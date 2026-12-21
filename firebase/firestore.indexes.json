@@ -1,0 +1,38 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "ambulantes",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "municipio_id", "order": "ASCENDING" },
+        { "fieldPath": "categoria", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "ambulantes",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "municipio_id", "order": "ASCENDING" },
+        { "fieldPath": "token_qr", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "pings_demanda",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "municipio_id", "order": "ASCENDING" },
+        { "fieldPath": "categoria", "order": "ASCENDING" },
+        { "fieldPath": "criado_em_ms", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "logs_fiscalizacao",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "municipio_id", "order": "ASCENDING" },
+        { "fieldPath": "criado_em", "order": "DESCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

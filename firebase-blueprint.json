@@ -1,0 +1,173 @@
+{
+  "entities": {
+    "Ambulante": {
+      "title": "Ambulante",
+      "description": "Vendedor ambulante licenciado na orla municipal.",
+      "type": "object",
+      "properties": {
+        "municipio_id": {
+          "type": "string",
+          "description": "Identificador do município (ex.: matinhos-pr) para isolamento multi-tenant."
+        },
+        "token_qr": {
+          "type": "string",
+          "description": "Token único impresso no crachá/adesivo QR Code do ambulante."
+        },
+        "nome_titular": {
+          "type": "string",
+          "description": "Nome completo do titular da licença."
+        },
+        "cpf": {
+          "type": "string",
+          "description": "CPF do titular (exibido mascarado nas telas públicas e de fiscalização)."
+        },
+        "categoria": {
+          "type": "string",
+          "enum": [
+            "Milho Verde",
+            "Pastel",
+            "Queijo Coalho",
+            "Água de Coco",
+            "Picolé/Açaí",
+            "Cadeira/Guarda-sol"
+          ]
+        },
+        "balneario_permitido": {
+          "type": "string",
+          "description": "Setor ou balneário permitido na orla."
+        },
+        "licenca_mensal_ativa": {
+          "type": "boolean",
+          "description": "Indica se a taxa mensal da licença está quitada e ativa."
+        },
+        "validade_licenca": {
+          "type": "string",
+          "format": "date",
+          "description": "Data de validade no formato ISO YYYY-MM-DD."
+        },
+        "vigilancia_sanitaria_ok": {
+          "type": "boolean",
+          "description": "Indica aprovação vigente da Vigilância Sanitária."
+        },
+        "ajudante_1": {
+          "type": "string",
+          "description": "Nome opcional do primeiro ajudante autorizado."
+        },
+        "ajudante_2": {
+          "type": "string",
+          "description": "Nome opcional do segundo ajudante autorizado."
+        },
+        "owner_uid": {
+          "type": "string",
+          "description": "UID do usuário autenticado que registrou/gerencia o documento."
+        },
+        "atualizado_em": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "municipio_id",
+        "token_qr",
+        "nome_titular",
+        "cpf",
+        "categoria",
+        "balneario_permitido",
+        "licenca_mensal_ativa",
+        "validade_licenca",
+        "vigilancia_sanitaria_ok",
+        "owner_uid",
+        "atualizado_em"
+      ]
+    },
+    "PingDemanda": {
+      "title": "PingDemanda",
+      "description": "Solicitação de produto enviada por veranista na faixa de areia (expiração lógica de 20 minutos).",
+      "type": "object",
+      "properties": {
+        "municipio_id": { "type": "string" },
+        "categoria": {
+          "type": "string",
+          "enum": [
+            "Milho Verde",
+            "Pastel",
+            "Queijo Coalho",
+            "Água de Coco",
+            "Picolé/Açaí",
+            "Cadeira/Guarda-sol"
+          ]
+        },
+        "referencia": {
+          "type": "string",
+          "description": "Referência visual opcional (ex.: Guarda-sol azul)."
+        },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "user_uid": { "type": "string" },
+        "criado_em_ms": { "type": "integer" },
+        "criado_em": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "municipio_id",
+        "categoria",
+        "lat",
+        "lng",
+        "user_uid",
+        "criado_em_ms",
+        "criado_em"
+      ]
+    },
+    "LogFiscalizacao": {
+      "title": "LogFiscalizacao",
+      "description": "Registro de abordagem e ocorrência realizado por fiscal municipal com GPS.",
+      "type": "object",
+      "properties": {
+        "municipio_id": { "type": "string" },
+        "ambulante_id": { "type": "string" },
+        "token_qr": { "type": "string" },
+        "fiscal_uid": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["REGULAR", "ADVERTENCIA", "IRREGULAR"]
+        },
+        "observacao": { "type": "string" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "criado_em": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "municipio_id",
+        "ambulante_id",
+        "token_qr",
+        "fiscal_uid",
+        "status",
+        "lat",
+        "lng",
+        "criado_em"
+      ]
+    }
+  },
+  "firestore": {
+    "/ambulantes/{ambulanteId}": {
+      "schema": { "$ref": "#/entities/Ambulante" },
+      "description": "Cadastro multi-tenant de ambulantes licenciados."
+    },
+    "/pings_demanda/{pingId}": {
+      "schema": { "$ref": "#/entities/PingDemanda" },
+      "description": "Pings em tempo real de veranistas para o mapa de calor (últimos 20 min)."
+    },
+    "/logs_fiscalizacao/{logId}": {
+      "schema": { "$ref": "#/entities/LogFiscalizacao" },
+      "description": "Auditoria imutável de abordagens efetuadas pelos fiscais."
+    }
+  }
+}

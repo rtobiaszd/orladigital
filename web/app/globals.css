@@ -1,0 +1,28 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  background-color: #f5f6f2;
+  color: #0a1d26;
+}
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  #badge-print-area,
+  #badge-print-area * {
+    visibility: visible !important;
+  }
+  #badge-print-area {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    display: flex !important;
+    justify-content: center !important;
+    padding: 24px !important;
+    background: #ffffff !important;
+  }
+}
