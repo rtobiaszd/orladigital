@@ -4,12 +4,15 @@ on:
   push:
     branches:
       - main
+      - master
     paths:
       - "android/**"
       - "app/**"
       - "gradle/**"
+      - "gradle.properties"
       - "build.gradle.kts"
       - "settings.gradle.kts"
+      - "debug.keystore.base64"
       - ".github/workflows/android-debug-release.yml"
   workflow_dispatch:
 
@@ -22,6 +25,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Detect Android project root
         id: paths
@@ -32,14 +37,47 @@ jobs:
             echo "dir=." >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses > /dev/null 2>&1 || true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Restore debug.keystore for debugConfig signing
+        run: |
+          TARGET_DIR="${{ steps.paths.outputs.dir }}"
+          KEYSTORE="$TARGET_DIR/debug.keystore"
+          if [ -f "$KEYSTORE" ]; then
+            echo "debug.keystore already present."
+          elif [ -f "$TARGET_DIR/debug.keystore.base64" ]; then
+            base64 -d "$TARGET_DIR/debug.keystore.base64" > "$KEYSTORE"
+            echo "Restored debug.keystore from debug.keystore.base64."
+          elif [ -f "debug.keystore.base64" ]; then
+            base64 -d "debug.keystore.base64" > "$KEYSTORE"
+            echo "Restored debug.keystore from repo root debug.keystore.base64."
+          else
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "Generated fallback debug.keystore for CI."
+          fi
 
       - name: Provide google-services.json (Secret or Mock Fallback)
         env:
@@ -47,7 +85,7 @@ jobs:
         run: |
           TARGET="${{ steps.paths.outputs.dir }}/app/google-services.json"
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            echo "$GOOGLE_SERVICES_JSON" > "$TARGET"
+            printf '%s\n' "$GOOGLE_SERVICES_JSON" > "$TARGET"
             echo "Loaded google-services.json from GitHub Secrets."
           elif [ ! -f "$TARGET" ]; then
             cat > "$TARGET" << 'EOF'
@@ -72,6 +110,8 @@ jobs:
           }
           EOF
             echo "Using mock google-services.json fallback for CI."
+          else
+            echo "Using existing app/google-services.json from repository."
           fi
 
       - name: Build Debug APK
@@ -79,20 +119,35 @@ jobs:
         run: |
           chmod +x gradlew || true
           if [ -x ./gradlew ]; then
-            ./gradlew assembleDebug --no-daemon
+            ./gradlew assembleDebug --no-daemon --stacktrace
           else
-            gradle assembleDebug --no-daemon
+            gradle assembleDebug --no-daemon --stacktrace
           fi
 
       - name: Rename APK artifact
         run: |
           SRC_APK="${{ steps.paths.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -f "$SRC_APK" ]; then
+            echo "APK not found at $SRC_APK"
+            find "${{ steps.paths.outputs.dir }}/app/build" -name "*.apk" || true
+            exit 1
+          fi
           OUT_APK="orla-digital-debug-${{ github.run_number }}.apk"
           cp "$SRC_APK" "$OUT_APK"
+          ls -lh "$OUT_APK"
           echo "apk_file=$OUT_APK" >> "$GITHUB_ENV"
+
+      - name: Upload APK as Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: orla-digital-debug-${{ github.run_number }}
+          path: ${{ env.apk_file }}
+          if-no-files-found: error
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: debug-v${{ github.run_number }}
           name: Orla Digital Debug Build #${{ github.run_number }}
@@ -102,3 +157,4 @@ jobs:
           files: ${{ env.apk_file }}
           draft: false
           prerelease: true
+          generate_release_notes: false

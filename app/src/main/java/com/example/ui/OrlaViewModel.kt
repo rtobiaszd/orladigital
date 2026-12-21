@@ -45,6 +45,9 @@ class OrlaViewModel(application: Application) : AndroidViewModel(application) {
         _currentUser.value = auth.currentUser
     }
 
+    private val _nowMs = MutableStateFlow(System.currentTimeMillis())
+    val nowMs: StateFlow<Long> = _nowMs.asStateFlow()
+
     init {
         Firebase.auth.addAuthStateListener(authListener)
         // Live ticker every second for 15-min cooldown countdown
@@ -60,9 +63,6 @@ class OrlaViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
         Firebase.auth.removeAuthStateListener(authListener)
     }
-
-    private val _nowMs = MutableStateFlow(System.currentTimeMillis())
-    val nowMs: StateFlow<Long> = _nowMs.asStateFlow()
 
     val prefsState: StateFlow<OrlaPrefsState> = repository.preferencesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), OrlaPrefsState())
