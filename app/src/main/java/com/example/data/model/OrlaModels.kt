@@ -14,8 +14,9 @@ import java.util.Locale
 object OrlaConstants {
     const val DEFAULT_MUNICIPIO_ID = "matinhos-pr"
     const val DEFAULT_MUNICIPIO_NOME = "Matinhos / PR"
-    const val DEFAULT_LAT = -25.8185
-    const val DEFAULT_LNG = -48.5322
+    // Viewport center used strictly before the first real GPS fix arrives
+    const val INITIAL_VIEW_LAT = -25.8185
+    const val INITIAL_VIEW_LNG = -48.5322
     const val COOLDOWN_MS = 15L * 60L * 1000L // 15 minutes
     const val HEATMAP_WINDOW_MS = 20L * 60L * 1000L // 20 minutes
     const val CELL_SIZE_LAT_DEG = 0.00072 // ~80m north-south
@@ -34,13 +35,19 @@ enum class PerfilUsuario(val storageKey: String, val titulo: String) {
     }
 }
 
-enum class CategoriaOrla(val label: String, val shortLabel: String) {
-    MILHO_VERDE("Milho Verde", "Milho Verde"),
-    PASTEL("Pastel", "Pastel"),
-    QUEIJO_COALHO("Queijo Coalho", "Queijo Coalho"),
-    AGUA_DE_COCO("Água de Coco", "Água de Coco"),
-    PICOLE_ACAI("Picolé/Açaí", "Picolé / Açaí"),
-    CADEIRA_GUARDA_SOL("Cadeira/Guarda-sol", "Cadeira / Sol");
+enum class GrupoPedido(val titulo: String) {
+    COMIDA("Chamar Comida"),
+    BEBIDA("Chamar Bebida"),
+    PRAIA("Gelados & Praia")
+}
+
+enum class CategoriaOrla(val label: String, val shortLabel: String, val grupo: GrupoPedido) {
+    MILHO_VERDE("Milho Verde", "Milho Verde", GrupoPedido.COMIDA),
+    PASTEL("Pastel", "Pastel", GrupoPedido.COMIDA),
+    QUEIJO_COALHO("Queijo Coalho", "Queijo Coalho", GrupoPedido.COMIDA),
+    AGUA_DE_COCO("Água de Coco", "Água de Coco", GrupoPedido.BEBIDA),
+    PICOLE_ACAI("Picolé/Açaí", "Picolé / Açaí", GrupoPedido.PRAIA),
+    CADEIRA_GUARDA_SOL("Cadeira/Guarda-sol", "Cadeira / Sol", GrupoPedido.PRAIA);
 
     companion object {
         fun fromLabel(label: String?): CategoriaOrla =
@@ -75,7 +82,7 @@ data class AmbulanteEntity(
     val vigilancia_sanitaria_ok: Boolean,
     val ajudante_1: String = "",
     val ajudante_2: String = "",
-    val owner_uid: String = "local_demo",
+    val owner_uid: String = "",
     val atualizado_em_ms: Long = System.currentTimeMillis()
 ) {
     fun cpfMascarado(): String {
@@ -88,7 +95,7 @@ data class AmbulanteEntity(
 
     fun nomeFantasiaPublico(): String {
         val first = nome_titular.trim().split(" ").firstOrNull().orEmpty()
-        return "$categoria do $first"
+        return if (first.isNotBlank()) "$categoria • $first" else categoria
     }
 
     fun isValidadeVigente(hojeIso: String = hojeIsoDate()): Boolean {
@@ -117,7 +124,7 @@ data class PingDemandaEntity(
     val lat: Double,
     val lng: Double,
     val criado_em_ms: Long,
-    val user_uid: String = "local_demo",
+    val user_uid: String = "",
     val synced: Boolean = false
 )
 

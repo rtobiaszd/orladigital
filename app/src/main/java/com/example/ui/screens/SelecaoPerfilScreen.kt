@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -25,12 +24,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.Dataset
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -68,9 +65,6 @@ import com.example.ui.theme.OrlaInkMuted
 import com.example.ui.theme.OrlaNavy
 import com.example.ui.theme.OrlaNavyContainer
 import com.example.ui.theme.OrlaOutline
-import com.example.ui.theme.OrlaSun
-import com.example.ui.theme.OrlaSunBright
-import com.example.ui.theme.OrlaSunContainer
 import com.example.ui.theme.OrlaSurfaceWhite
 import com.example.ui.theme.OrlaTeal
 import com.example.ui.theme.OrlaTealContainer
@@ -83,11 +77,9 @@ fun SelecaoPerfilScreen(
     ambulantesCount: Int,
     pingsCount: Int,
     logsCount: Int,
-    isBusy: Boolean,
     contentPadding: PaddingValues,
     onSelectPerfil: (PerfilUsuario) -> Unit,
     onVoltarVeranista: () -> Unit,
-    onPopularDemo: () -> Unit,
     onAuthFeedback: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -110,7 +102,6 @@ fun SelecaoPerfilScreen(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Back to Veranista row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.Start
@@ -126,7 +117,6 @@ fun SelecaoPerfilScreen(
                 }
             }
 
-            // Coastal Hero Banner with crisp scrim
             Surface(
                 shape = RoundedCornerShape(26.dp),
                 shadowElevation = 4.dp,
@@ -153,7 +143,6 @@ fun SelecaoPerfilScreen(
                                 )
                             )
                     )
-                    // Top city chip
                     Surface(
                         color = OrlaSurfaceWhite.copy(alpha = 0.94f),
                         shape = RoundedCornerShape(999.dp),
@@ -192,7 +181,7 @@ fun SelecaoPerfilScreen(
                             color = OrlaSurfaceWhite
                         )
                         Text(
-                            text = "Entre com sua conta e escolha Ambulante ou Fiscal Municipal.",
+                            text = "Entre com sua conta Google e escolha Ambulante ou Fiscal Municipal.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color(0xFFE3F2F8)
                         )
@@ -200,7 +189,7 @@ fun SelecaoPerfilScreen(
                 }
             }
 
-            // Google Sign-In Status Bar
+            // Google Sign-In Card
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = OrlaSurfaceWhite,
@@ -232,7 +221,7 @@ fun SelecaoPerfilScreen(
                                 color = OrlaInk
                             )
                             Text(
-                                text = currentUser?.email ?: "Opcional no modo offline-first (Room)",
+                                text = currentUser?.email ?: "Necessário para sincronizar com o Firestore",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = OrlaInkMuted
                             )
@@ -242,7 +231,7 @@ fun SelecaoPerfilScreen(
                         IconButton(
                             onClick = {
                                 signOutGoogle(credentialManager, scope) {
-                                    onAuthFeedback("Sessão Google encerrada. Dados locais mantidos no Room.")
+                                    onAuthFeedback("Sessão Google encerrada.")
                                 }
                             },
                             modifier = Modifier.testTag("google_sign_out_button")
@@ -290,7 +279,6 @@ fun SelecaoPerfilScreen(
                 }
             }
 
-            // Section Title
             Text(
                 text = "Escolha sua opção de acesso",
                 style = MaterialTheme.typography.titleLarge,
@@ -311,7 +299,7 @@ fun SelecaoPerfilScreen(
 
             PerfilRoleCard(
                 title = "Fiscal Municipal",
-                subtitle = "Validação offline em ms (Tela Verde/Vermelha) com CameraX, ML Kit e GPS.",
+                subtitle = "Validação offline em ms (Tela Verde/Vermelha) com CameraX, ML Kit e GPS real.",
                 badge = "Offline-First • Room",
                 icon = Icons.Filled.Shield,
                 accentColor = OrlaNavy,
@@ -320,7 +308,6 @@ fun SelecaoPerfilScreen(
                 onClick = { onSelectPerfil(PerfilUsuario.FISCAL) }
             )
 
-            // Compact local cache summary
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -328,43 +315,6 @@ fun SelecaoPerfilScreen(
                 StatPill("Ambulantes", ambulantesCount.toString(), Modifier.weight(1f))
                 StatPill("Pings 20m", pingsCount.toString(), Modifier.weight(1f))
                 StatPill("Abordagens", logsCount.toString(), Modifier.weight(1f))
-            }
-
-            // Discreet "Popular Dados Demo" button
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = Color.Transparent,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(
-                        onClick = onPopularDemo,
-                        enabled = !isBusy,
-                        colors = ButtonDefaults.textButtonColors(contentColor = OrlaNavy),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("popular_demo_button")
-                    ) {
-                        if (isBusy) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(
-                                imageVector = Icons.Filled.Dataset,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "Popular Dados Demo (Matinhos/PR)",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                }
             }
 
             Spacer(Modifier.height(6.dp))

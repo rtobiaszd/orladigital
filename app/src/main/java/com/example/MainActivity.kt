@@ -60,6 +60,7 @@ fun OrlaDigitalApp(viewModel: OrlaViewModel = viewModel()) {
     val publicScanNotFound by viewModel.publicScanNotFound.collectAsStateWithLifecycle()
     val fiscalScanResult by viewModel.fiscalScanResult.collectAsStateWithLifecycle()
     val currentGps by viewModel.currentGps.collectAsStateWithLifecycle()
+    val gpsStatus by viewModel.gpsStatus.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var showLoginScreen by remember { mutableStateOf(false) }
@@ -75,7 +76,6 @@ fun OrlaDigitalApp(viewModel: OrlaViewModel = viewModel()) {
         }
     }
 
-    // Back handling returns to the main Veranista view
     if (showLoginScreen || prefs.perfil == PerfilUsuario.AMBULANTE || prefs.perfil == PerfilUsuario.FISCAL) {
         BackHandler {
             when {
@@ -96,7 +96,6 @@ fun OrlaDigitalApp(viewModel: OrlaViewModel = viewModel()) {
                 ambulantesCount = ambulantes.size,
                 pingsCount = recentPings.size,
                 logsCount = logs.size,
-                isBusy = isBusy,
                 contentPadding = padding,
                 onSelectPerfil = { selected ->
                     showLoginScreen = false
@@ -106,7 +105,6 @@ fun OrlaDigitalApp(viewModel: OrlaViewModel = viewModel()) {
                     showLoginScreen = false
                     viewModel.selecionarPerfil(PerfilUsuario.VERANISTA)
                 },
-                onPopularDemo = viewModel::popularDadosDemo,
                 onAuthFeedback = viewModel::showFeedback
             )
         }
@@ -122,8 +120,13 @@ fun OrlaDigitalApp(viewModel: OrlaViewModel = viewModel()) {
                 VeranistaScreen(
                     cooldownUntilMs = prefs.cooldownUntilMs,
                     nowMs = nowMs,
+                    recentPings = recentPings,
+                    userGps = currentGps,
+                    gpsStatus = gpsStatus,
+                    buildClusters = viewModel::agruparPingsEmCelulas,
                     publicScanResult = publicScanResult,
                     publicScanNotFound = publicScanNotFound,
+                    onRequestGps = viewModel::refreshGpsLocation,
                     onEnviarPing = viewModel::enviarPingVeranista,
                     onConsultarQr = viewModel::consultarQrPublico,
                     onLimparQr = viewModel::limparConsultaPublica,
@@ -142,11 +145,12 @@ fun OrlaDigitalApp(viewModel: OrlaViewModel = viewModel()) {
                     activeAmbulanteId = prefs.activeAmbulanteId,
                     recentPings = recentPings,
                     userGps = currentGps,
+                    gpsStatus = gpsStatus,
+                    isBusy = isBusy,
                     buildClusters = viewModel::agruparPingsEmCelulas,
                     onSelectAmbulante = viewModel::selecionarAmbulanteAtivo,
-                    onSimularPing = viewModel::simularPingHeatmap,
                     onRequestGps = viewModel::refreshGpsLocation,
-                    onPopularDemo = viewModel::popularDadosDemo,
+                    onSincronizarAgora = viewModel::sincronizarAgora,
                     onTrocarPerfil = {
                         viewModel.selecionarPerfil(PerfilUsuario.VERANISTA)
                         showLoginScreen = true

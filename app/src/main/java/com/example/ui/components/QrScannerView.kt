@@ -34,7 +34,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -157,7 +156,7 @@ fun QrScannerPanel(
                                         analysis
                                     )
                                 } catch (_: Exception) {
-                                    // Emulators without back camera gracefully show manual controls below
+                                    // Devices without back camera can use manual QR token input below
                                 }
                             }, ContextCompat.getMainExecutor(ctx))
                             previewView
@@ -242,7 +241,7 @@ fun QrScannerPanel(
             }
         }
 
-        // Fast manual / demo lookup bar (great for sunlight glare or emulators)
+        // Manual lookup bar for glare/sunlight readability
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -251,8 +250,8 @@ fun QrScannerPanel(
             OutlinedTextField(
                 value = manualToken,
                 onValueChange = { manualToken = it.uppercase() },
-                label = { Text("Ou digite o token QR") },
-                placeholder = { Text("Ex.: QR-MAT-101") },
+                label = { Text("Ou digite o código do crachá") },
+                placeholder = { Text("Código impresso no QR") },
                 singleLine = true,
                 modifier = Modifier
                     .weight(1f)
@@ -270,32 +269,6 @@ fun QrScannerPanel(
                     .testTag("manual_qr_submit")
             ) {
                 Text("Validar")
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedButton(
-                onClick = { onTokenDetected("QR-MAT-101") },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .testTag("test_qr_regular_button"),
-                border = BorderStroke(1.5.dp, Color(0xFF087F3D))
-            ) {
-                Text("Testar Regular", color = Color(0xFF087F3D), fontWeight = FontWeight.Bold)
-            }
-            OutlinedButton(
-                onClick = { onTokenDetected("QR-MAT-102") },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .testTag("test_qr_irregular_button"),
-                border = BorderStroke(1.5.dp, Color(0xFFC41E22))
-            ) {
-                Text("Testar Vencido", color = Color(0xFFC41E22), fontWeight = FontWeight.Bold)
             }
         }
     }

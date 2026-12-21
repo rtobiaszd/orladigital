@@ -37,6 +37,9 @@ interface OrlaDao {
     @Query("UPDATE pings_demanda SET synced = 1 WHERE id = :id")
     suspend fun markPingSynced(id: String)
 
+    @Query("SELECT * FROM pings_demanda WHERE synced = 0 ORDER BY criado_em_ms ASC")
+    suspend fun getPendingPings(): List<PingDemandaEntity>
+
     // Logs de fiscalização
     @Query("SELECT * FROM logs_fiscalizacao WHERE municipio_id = :municipioId ORDER BY criado_em_ms DESC")
     fun observeLogs(municipioId: String): Flow<List<LogFiscalizacaoEntity>>

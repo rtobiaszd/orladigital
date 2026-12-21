@@ -16,22 +16,25 @@ import com.example.data.model.StatusFiscalizacao
 import com.example.data.model.ValidacaoQrResult
 import com.example.data.repository.OrlaRepository
 import com.example.data.sync.SyncLogsWorker
+import com.example.util.GeoPointResult
+import com.example.util.GpsStatus
 import com.example.util.LocationHelper
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlin.math.floor
-import kotlin.random.Random
 
 class OrlaViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext = application.applicationContext
@@ -48,19 +51,29 @@ class OrlaViewModel(application: Application) : AndroidViewModel(application) {
     private val _nowMs = MutableStateFlow(System.currentTimeMillis())
     val nowMs: StateFlow<Long> = _nowMs.asStateFlow()
 
+    private val _currentGps = MutableStateFlow<GeoPointResult?>(null)
+    val currentGps: StateFlow<GeoPointResult?> = _currentGps.asStateFlow()
+
+    private val _gpsStatus = MutableStateFlow(GpsStatus.INITIALIZING)
+    val gpsStatus: StateFlow<GpsStatus> = _gpsStatus.asStateFlow()
+
+    private var gpsJob: Job? = null
+
     init {
         Firebase.auth.addAuthStateListener(authListener)
-        // Live ticker every second for 15-min cooldown countdown
+        // Live ticker every second for 15-min cooldown countdown and sliding heatmap window
         viewModelScope.launch {
             while (true) {
                 _nowMs.value = System.currentTimeMillis()
                 delay(1000L)
             }
         }
+        startGpsTrackingIfPermitted()
     }
 
     override fun onCleared() {
         super.onCleared()
+        gpsJob?.cancel()
         Firebase.auth.removeAuthStateListener(authListener)
     }
 
@@ -70,12 +83,14 @@ class OrlaViewModel(application: Application) : AndroidViewModel(application) {
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val ambulantes: StateFlow<List<AmbulanteEntity>> = prefsState
         .map { it.municipioId }
+        .distinctUntilChanged()
         .flatMapLatest { municipioId -> repository.observeAmbulantes(municipioId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val recentPings: StateFlow<List<PingDemandaEntity>> = prefsState
         .map { it.municipioId }
+        .distinctUntilChanged()
         .flatMapLatest { municipioId ->
             repository.observeRecentPings(municipioId, System.currentTimeMillis())
         }
@@ -84,6 +99,7 @@ class OrlaViewModel(application: Application) : AndroidViewModel(application) {
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val logsFiscalizacao: StateFlow<List<LogFiscalizacaoEntity>> = prefsState
         .map { it.municipioId }
+        .distinctUntilChanged()
         .flatMapLatest { municipioId -> repository.observeLogs(municipioId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -102,12 +118,45 @@ class OrlaViewModel(application: Application) : AndroidViewModel(application) {
     private val _fiscalScanResult = MutableStateFlow<ValidacaoQrResult?>(null)
     val fiscalScanResult: StateFlow<ValidacaoQrResult?> = _fiscalScanResult.asStateFlow()
 
-    private val _currentGps = MutableStateFlow<com.example.util.GeoPointResult?>(null)
-    val currentGps: StateFlow<com.example.util.GeoPointResult?> = _currentGps.asStateFlow()
+    fun startGpsTrackingIfPermitted() {
+        if (!LocationHelper.hasLocationPermission(appContext)) {
+            _gpsStatus.value = GpsStatus.PERMISSION_REQUIRED
+            return
+        }
+        if (!LocationHelper.isLocationEnabled(appContext)) {
+            _gpsStatus.value = GpsStatus.GPS_DISABLED
+            return
+        }
+        if (gpsJob?.isActive == true) return
+        _gpsStatus.value = if (_currentGps.value == null) GpsStatus.SEARCHING else GpsStatus.ACTIVE
+        gpsJob = viewModelScope.launch {
+            LocationHelper.locationUpdatesFlow(appContext).collect { loc ->
+                _currentGps.value = loc
+                _gpsStatus.value = GpsStatus.ACTIVE
+            }
+        }
+    }
 
     fun refreshGpsLocation() {
+        if (!LocationHelper.hasLocationPermission(appContext)) {
+            _gpsStatus.value = GpsStatus.PERMISSION_REQUIRED
+            return
+        }
+        if (!LocationHelper.isLocationEnabled(appContext)) {
+            _gpsStatus.value = GpsStatus.GPS_DISABLED
+            _feedbackMessage.value = "Ative o GPS/Localização nas configurações do aparelho."
+            return
+        }
+        startGpsTrackingIfPermitted()
         viewModelScope.launch {
-            _currentGps.value = LocationHelper.getCurrentOrDefaultLocation(appContext)
+            if (_currentGps.value == null) _gpsStatus.value = GpsStatus.SEARCHING
+            val loc = LocationHelper.getRealLocation(appContext)
+            if (loc != null) {
+                _currentGps.value = loc
+                _gpsStatus.value = GpsStatus.ACTIVE
+            } else if (_currentGps.value == null) {
+                _gpsStatus.value = GpsStatus.UNAVAILABLE
+            }
         }
     }
 
@@ -131,32 +180,33 @@ class OrlaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun popularDadosDemo() {
-        viewModelScope.launch {
-            _isBusy.value = true
-            val res = repository.popularDadosDemo(
-                municipioId = prefsState.value.municipioId,
-                currentUid = _currentUser.value?.uid
-            )
-            _isBusy.value = false
-            val cloud = res.getOrDefault(false)
-            _feedbackMessage.value = if (cloud) {
-                "Demo criado no Room local e sincronizado com o Firestore!"
-            } else {
-                "Demo criado localmente: 2 ambulantes (1 regular, 1 vencido) e 3 pings em Matinhos/PR."
-            }
-        }
-    }
-
     fun enviarPingVeranista(categoria: CategoriaOrla, referencia: String) {
         val remaining = prefsState.value.cooldownUntilMs - System.currentTimeMillis()
         if (remaining > 0L) {
             _feedbackMessage.value = "Aguarde o fim do cooldown de 15 min para enviar novo pedido."
             return
         }
+        if (!LocationHelper.hasLocationPermission(appContext)) {
+            _gpsStatus.value = GpsStatus.PERMISSION_REQUIRED
+            _feedbackMessage.value = "Permita o acesso ao GPS para enviar sua posição real."
+            return
+        }
+        if (!LocationHelper.isLocationEnabled(appContext)) {
+            _gpsStatus.value = GpsStatus.GPS_DISABLED
+            _feedbackMessage.value = "Ative o GPS do aparelho para enviar seu pedido com sua posição real."
+            return
+        }
         viewModelScope.launch {
             _isBusy.value = true
-            val loc = LocationHelper.getCurrentOrDefaultLocation(appContext)
+            val loc = LocationHelper.getRealLocation(appContext) ?: _currentGps.value
+            if (loc == null) {
+                _isBusy.value = false
+                _gpsStatus.value = GpsStatus.UNAVAILABLE
+                _feedbackMessage.value = "Não foi possível obter sua posição GPS ainda. Aguarde um instante e tente novamente."
+                return@launch
+            }
+            _currentGps.value = loc
+            _gpsStatus.value = GpsStatus.ACTIVE
             val res = repository.enviarPingDemanda(
                 municipioId = prefsState.value.municipioId,
                 categoria = categoria,
@@ -168,30 +218,11 @@ class OrlaViewModel(application: Application) : AndroidViewModel(application) {
             )
             _isBusy.value = false
             val synced = res.getOrDefault(false)
-            val locLabel = if (loc.isRealGps) "GPS real" else "Matinhos/PR padrão"
             _feedbackMessage.value = if (synced) {
-                "Pedido de ${categoria.label} enviado ($locLabel) e salvo na nuvem!"
+                "Pedido de ${categoria.label} enviado com sua posição GPS real e sincronizado na nuvem!"
             } else {
-                "Pedido de ${categoria.label} registrado ($locLabel). Cooldown de 15 min ativado."
+                "Pedido de ${categoria.label} registrado na sua posição GPS real! Cooldown de 15 min ativado."
             }
-        }
-    }
-
-    fun simularPingHeatmap(categoria: CategoriaOrla) {
-        viewModelScope.launch {
-            val jitterLat = (Random.nextDouble(-0.0005, 0.0005))
-            val jitterLng = (Random.nextDouble(-0.0004, 0.0004))
-            val refs = listOf("Guarda-sol amarelo", "Próximo à guarita", "Cadeira vermelha", "Barraca do surf")
-            repository.enviarPingDemanda(
-                municipioId = prefsState.value.municipioId,
-                categoria = categoria,
-                referencia = refs.random(),
-                lat = OrlaConstants.DEFAULT_LAT + jitterLat,
-                lng = OrlaConstants.DEFAULT_LNG + jitterLng,
-                userUid = _currentUser.value?.uid,
-                applyCooldown = false
-            )
-            _feedbackMessage.value = "Novo ping de ${categoria.label} adicionado ao mapa de calor!"
         }
     }
 
@@ -231,20 +262,23 @@ class OrlaViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         viewModelScope.launch {
             _isBusy.value = true
-            val loc = LocationHelper.getCurrentOrDefaultLocation(appContext)
+            val loc = LocationHelper.getRealLocation(appContext) ?: _currentGps.value
+            val lat = loc?.lat ?: 0.0
+            val lng = loc?.lng ?: 0.0
             repository.registrarAbordagem(
                 municipioId = prefsState.value.municipioId,
                 ambulanteId = ambulanteId,
                 tokenQr = tokenQr,
                 status = status,
                 observacao = observacao,
-                lat = loc.lat,
-                lng = loc.lng,
+                lat = lat,
+                lng = lng,
                 fiscalUid = _currentUser.value?.uid
             )
             SyncLogsWorker.enqueue(appContext)
             _isBusy.value = false
-            _feedbackMessage.value = "Abordagem ($status) salva no Room e enfileirada no WorkManager."
+            val gpsNote = if (loc != null) "com GPS real" else "sem sinal GPS no momento"
+            _feedbackMessage.value = "Abordagem ($status) salva $gpsNote e enfileirada para sincronização."
             _fiscalScanResult.value = null
         }
     }
@@ -256,7 +290,7 @@ class OrlaViewModel(application: Application) : AndroidViewModel(application) {
             _isBusy.value = false
             _feedbackMessage.value = res.fold(
                 onSuccess = { "Sincronização concluída: $it" },
-                onFailure = { it.localizedMessage ?: "Modo offline: usando cache local do Room." }
+                onFailure = { it.localizedMessage ?: "Modo offline: usando base local do Room." }
             )
             if (_currentUser.value != null) {
                 SyncLogsWorker.enqueue(appContext)
