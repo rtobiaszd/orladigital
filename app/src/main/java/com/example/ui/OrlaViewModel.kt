@@ -102,6 +102,15 @@ class OrlaViewModel(application: Application) : AndroidViewModel(application) {
     private val _fiscalScanResult = MutableStateFlow<ValidacaoQrResult?>(null)
     val fiscalScanResult: StateFlow<ValidacaoQrResult?> = _fiscalScanResult.asStateFlow()
 
+    private val _currentGps = MutableStateFlow<com.example.util.GeoPointResult?>(null)
+    val currentGps: StateFlow<com.example.util.GeoPointResult?> = _currentGps.asStateFlow()
+
+    fun refreshGpsLocation() {
+        viewModelScope.launch {
+            _currentGps.value = LocationHelper.getCurrentOrDefaultLocation(appContext)
+        }
+    }
+
     fun clearFeedback() {
         _feedbackMessage.value = null
     }

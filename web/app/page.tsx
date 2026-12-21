@@ -50,6 +50,12 @@ import {
 } from "@/lib/types";
 import { BadgePrintModal } from "@/components/BadgePrintModal";
 import { AmbulanteFormModal } from "@/components/AmbulanteFormModal";
+import dynamic from "next/dynamic";
+
+const OrlaLeafletMap = dynamic(
+  () => import("@/components/OrlaLeafletMap").then((m) => m.OrlaLeafletMap),
+  { ssr: false }
+);
 
 export default function PrefeituraDashboard() {
   const [user, setUser] = useState<User | null>(null);
@@ -623,16 +629,19 @@ export default function PrefeituraDashboard() {
           </div>
         </section>
 
-        {/* Recent Inspection Logs */}
+        {/* Recent Inspection Logs + OpenStreetMap / Leaflet Map */}
         <section className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
           <div className="p-5 border-b border-slate-200">
             <h2 className="text-lg font-extrabold text-orla-navy">
-              Logs de Fiscalização Recentes ({logs.length})
+              Mapa OpenStreetMap & Logs de Fiscalização ({logs.length})
             </h2>
             <p className="text-xs text-slate-600">
-              Abordagens registradas pelos fiscais com link direto para as
-              coordenadas GPS no mapa.
+              Abordagens plotadas com Leaflet.js e coordenadas GPS reais (Verde =
+              Regular, Laranja = Advertência, Vermelho = Irregular).
             </p>
+          </div>
+          <div className="p-4 bg-slate-50 border-b border-slate-200">
+            <OrlaLeafletMap logs={logs} />
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">

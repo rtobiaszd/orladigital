@@ -1,10 +1,12 @@
 package com.example.ui.components
 
+import android.annotation.SuppressLint
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,368 +21,238 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.example.data.model.HeatmapCluster
 import com.example.data.model.OrlaConstants
 import com.example.ui.theme.HeatOrange
 import com.example.ui.theme.HeatRed
 import com.example.ui.theme.HeatYellow
-import com.example.ui.theme.MapBoardwalk
-import com.example.ui.theme.MapFoam
-import com.example.ui.theme.MapOceanDeep
-import com.example.ui.theme.MapOceanShallow
-import com.example.ui.theme.MapPark
-import com.example.ui.theme.MapSand
-import com.example.ui.theme.MapUrban
 import com.example.ui.theme.OrlaInk
 import com.example.ui.theme.OrlaNavy
 import com.example.ui.theme.OrlaOutline
 import com.example.ui.theme.OrlaSurfaceWhite
-import kotlin.math.hypot
+import com.example.ui.theme.OrlaTeal
+import com.example.util.GeoPointResult
+import org.json.JSONArray
+import org.json.JSONObject
+
+private class OrlaMapJsBridge(
+    private val onSelectCell: (String) -> Unit,
+    private val onMapReady: () -> Unit
+) {
+    @JavascriptInterface
+    fun onClusterClick(cellKey: String) {
+        onSelectCell(cellKey)
+    }
+
+    @JavascriptInterface
+    fun notifyReady() {
+        onMapReady()
+    }
+}
 
 /**
- * Interactive offline-capable geo-projected coastal heatmap of Matinhos/PR (-25.8185, -48.5322).
- * Groups recent pings into ~80m cells and renders translucent circles with centered counters:
- * Yellow = 1 request, Orange = 2-3 requests, Red = 4+ requests.
+ * Interactive OpenStreetMap + Leaflet.js demand heatmap displaying real GPS location
+ * and 80m demand clusters with translucent circles (Yellow = 1, Orange = 2-3, Red = 4+).
  */
+@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun OrlaHeatmapCanvas(
     clusters: List<HeatmapCluster>,
     selectedCluster: HeatmapCluster?,
+    userGps: GeoPointResult?,
     onClusterSelected: (HeatmapCluster?) -> Unit,
+    onRequestCenterGps: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var zoom by remember { mutableFloatStateOf(1.15f) }
-    var panX by remember { mutableFloatStateOf(0f) }
-    var panY by remember { mutableFloatStateOf(0f) }
-    var lastSize by remember { mutableStateOf(Pair(1f, 1f)) }
+    val context = LocalContext.current
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var isMapReady by remember { mutableStateOf(false) }
 
-    // Reference center: Matinhos/PR coastline
-    val centerLat = OrlaConstants.DEFAULT_LAT
-    val centerLng = OrlaConstants.DEFAULT_LNG
-    val baseSpanLat = 0.0085 // ~940m visible height at zoom 1
-    val baseSpanLng = 0.0095 // ~940m visible width at zoom 1
+    val clustersRef = remember { mutableStateOf(clusters) }
+    clustersRef.value = clusters
 
-    fun projectToScreen(lat: Double, lng: Double, width: Float, height: Float): Offset {
-        val normX = ((lng - centerLng) / baseSpanLng).toFloat()
-        val normY = ((centerLat - lat) / baseSpanLat).toFloat()
-        val scale = minOf(width, height) * zoom
-        return Offset(
-            x = width / 2f + panX + normX * scale,
-            y = height / 2f + panY + normY * scale
+    val clustersJson = remember(clusters) {
+        JSONArray().apply {
+            clusters.forEach { c ->
+                put(
+                    JSONObject().apply {
+                        put("key", c.cellKey)
+                        put("lat", c.lat)
+                        put("lng", c.lng)
+                        put("count", c.count)
+                        put(
+                            "summary",
+                            c.categorias.entries.joinToString(" • ") { "${it.key}: ${it.value}" }
+                        )
+                    }
+                )
+            }
+        }.toString()
+    }
+
+    val initialLat = userGps?.lat ?: clusters.firstOrNull()?.lat ?: OrlaConstants.DEFAULT_LAT
+    val initialLng = userGps?.lng ?: clusters.firstOrNull()?.lng ?: OrlaConstants.DEFAULT_LNG
+
+    val leafletHtml = remember {
+        buildLeafletHtml(initialLat, initialLng)
+    }
+
+    // Push updated clusters & real GPS coordinates to Leaflet whenever data changes
+    LaunchedEffect(isMapReady, clustersJson, userGps) {
+        val wv = webViewRef ?: return@LaunchedEffect
+        if (!isMapReady) return@LaunchedEffect
+        val gpsLat = userGps?.lat ?: OrlaConstants.DEFAULT_LAT
+        val gpsLng = userGps?.lng ?: OrlaConstants.DEFAULT_LNG
+        val isReal = userGps?.isRealGps ?: false
+        val safeJson = JSONObject.quote(clustersJson)
+        wv.evaluateJavascript(
+            "window.updateOrlaMap && window.updateOrlaMap($safeJson, $gpsLat, $gpsLng, $isReal);",
+            null
         )
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            webViewRef?.stopLoading()
+            webViewRef?.destroy()
+            webViewRef = null
+        }
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(330.dp)
+                .height(360.dp)
                 .clip(RoundedCornerShape(22.dp))
-                .background(MapOceanDeep)
+                .background(Color(0xFFE5EFF2))
         ) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(Unit) {
-                        detectTransformGestures { _, pan, gestureZoom, _ ->
-                            zoom = (zoom * gestureZoom).coerceIn(0.6f, 3.2f)
-                            panX = (panX + pan.x).coerceIn(-600f, 600f)
-                            panY = (panY + pan.y).coerceIn(-600f, 600f)
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        settings.setSupportZoom(false)
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = true
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                request: WebResourceRequest?
+                            ): Boolean = true
                         }
-                    }
-                    .pointerInput(clusters, zoom, panX, panY) {
-                        detectTapGestures { tapOffset ->
-                            val (w, h) = lastSize
-                            val hit = clusters.firstOrNull { cluster ->
-                                val pos = projectToScreen(cluster.lat, cluster.lng, w, h)
-                                hypot((tapOffset.x - pos.x).toDouble(), (tapOffset.y - pos.y).toDouble()) <= 56.0
-                            }
-                            onClusterSelected(hit)
-                        }
-                    }
-            ) {
-                val w = size.width
-                val h = size.height
-                lastSize = Pair(w, h)
-
-                // 1. Ocean gradient background
-                drawRect(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(MapSand, MapOceanShallow, MapOceanDeep),
-                        startX = w * 0.48f,
-                        endX = w
-                    )
-                )
-
-                // 2. Urban / Green coastal land strip (West side of Matinhos/PR)
-                val coastXTop = projectToScreen(centerLat + 0.008, centerLng - 0.0001, w, h).x
-                val coastXMid = projectToScreen(centerLat, centerLng + 0.0003, w, h).x
-                val coastXBot = projectToScreen(centerLat - 0.008, centerLng - 0.0009, w, h).x
-
-                val urbanPath = Path().apply {
-                    moveTo(0f, 0f)
-                    lineTo(coastXTop - 72f * zoom, 0f)
-                    cubicTo(
-                        coastXTop - 52f * zoom, h * 0.3f,
-                        coastXMid - 58f * zoom, h * 0.6f,
-                        coastXBot - 78f * zoom, h
-                    )
-                    lineTo(0f, h)
-                    close()
-                }
-                drawPath(urbanPath, color = MapUrban)
-
-                // Subtle restinga / park blocks
-                val parkY = projectToScreen(centerLat - 0.001, centerLng, w, h).y
-                drawCircle(
-                    color = MapPark.copy(alpha = 0.7f),
-                    radius = 52f * zoom,
-                    center = Offset(coastXMid - 140f * zoom, parkY - 40f * zoom)
-                )
-                drawCircle(
-                    color = MapPark.copy(alpha = 0.6f),
-                    radius = 40f * zoom,
-                    center = Offset(coastXMid - 125f * zoom, parkY + 90f * zoom)
-                )
-
-                // 3. Golden Beach Sand strip
-                val sandPath = Path().apply {
-                    moveTo(coastXTop - 58f * zoom, 0f)
-                    lineTo(coastXTop + 26f * zoom, 0f)
-                    cubicTo(
-                        coastXTop + 44f * zoom, h * 0.32f,
-                        coastXMid + 34f * zoom, h * 0.65f,
-                        coastXBot + 16f * zoom, h
-                    )
-                    lineTo(coastXBot - 68f * zoom, h)
-                    cubicTo(
-                        coastXMid - 48f * zoom, h * 0.65f,
-                        coastXTop - 42f * zoom, h * 0.32f,
-                        coastXTop - 58f * zoom, 0f
-                    )
-                    close()
-                }
-                drawPath(sandPath, color = MapSand)
-
-                // 4. Calçadão / Boardwalk avenue line
-                val boardwalkPath = Path().apply {
-                    moveTo(coastXTop - 58f * zoom, 0f)
-                    cubicTo(
-                        coastXTop - 42f * zoom, h * 0.32f,
-                        coastXMid - 48f * zoom, h * 0.65f,
-                        coastXBot - 68f * zoom, h
-                    )
-                }
-                drawPath(
-                    boardwalkPath,
-                    color = MapBoardwalk,
-                    style = Stroke(width = 10f * zoom, cap = StrokeCap.Round)
-                )
-
-                // 5. White surf foam edge
-                val foamPath = Path().apply {
-                    moveTo(coastXTop + 26f * zoom, 0f)
-                    cubicTo(
-                        coastXTop + 44f * zoom, h * 0.32f,
-                        coastXMid + 34f * zoom, h * 0.65f,
-                        coastXBot + 16f * zoom, h
-                    )
-                }
-                drawPath(
-                    foamPath,
-                    color = MapFoam.copy(alpha = 0.85f),
-                    style = Stroke(width = 9f * zoom, cap = StrokeCap.Round)
-                )
-
-                // 6. Subtle 80m grid lines on sand zone for orientation
-                val gridStep = (OrlaConstants.CELL_SIZE_LAT_DEG / baseSpanLat).toFloat() * minOf(w, h) * zoom
-                if (gridStep >= 18f) {
-                    val gridColor = Color(0x22063B52)
-                    var y = (h / 2f + panY) % gridStep
-                    while (y < h) {
-                        drawLine(gridColor, Offset(0f, y), Offset(w, y), strokeWidth = 1f)
-                        y += gridStep
-                    }
-                    var x = (w / 2f + panX) % gridStep
-                    while (x < w) {
-                        drawLine(gridColor, Offset(x, 0f), Offset(x, h), strokeWidth = 1f)
-                        x += gridStep
+                        addJavascriptInterface(
+                            OrlaMapJsBridge(
+                                onSelectCell = { key ->
+                                    post {
+                                        val match = clustersRef.value.firstOrNull { it.cellKey == key }
+                                        onClusterSelected(match)
+                                    }
+                                },
+                                onMapReady = {
+                                    post { isMapReady = true }
+                                }
+                            ),
+                            "OrlaBridge"
+                        )
+                        loadDataWithBaseURL(
+                            "https://openstreetmap.org",
+                            leafletHtml,
+                            "text/html",
+                            "UTF-8",
+                            null
+                        )
+                        webViewRef = this
                     }
                 }
+            )
 
-                // 7. Landmark labels (Balneários Matinhos/PR)
-                val labelPaint = android.graphics.Paint().apply {
-                    color = android.graphics.Color.parseColor("#0A3244")
-                    textSize = (24f * zoom.coerceIn(0.85f, 1.3f))
-                    isFakeBoldText = true
-                    isAntiAlias = true
-                }
-                val landmarks = listOf(
-                    Triple("Caiobá • Posto 3", -25.8185, -48.5322),
-                    Triple("Praia Brava", -25.8206, -48.5338),
-                    Triple("Bal. Flamingo", -25.8162, -48.5318)
-                )
-                landmarks.forEach { (name, lat, lng) ->
-                    val pt = projectToScreen(lat, lng, w, h)
-                    drawContext.canvas.nativeCanvas.drawText(name, pt.x - 160f * zoom, pt.y + 8f, labelPaint)
-                }
-
-                // 8. Draw 80m Heatmap translucent Circles + centered counters
-                val countPaint = android.graphics.Paint().apply {
-                    color = android.graphics.Color.WHITE
-                    textAlign = android.graphics.Paint.Align.CENTER
-                    textSize = 30f
-                    isFakeBoldText = true
-                    isAntiAlias = true
-                }
-
-                clusters.forEach { cluster ->
-                    val center = projectToScreen(cluster.lat, cluster.lng, w, h)
-                    val baseColor = when {
-                        cluster.count >= 4 -> HeatRed
-                        cluster.count >= 2 -> HeatOrange
-                        else -> HeatYellow
-                    }
-                    val radiusPx = (when {
-                        cluster.count >= 4 -> 50f
-                        cluster.count >= 2 -> 42f
-                        else -> 34f
-                    }) * zoom.coerceIn(0.85f, 1.45f)
-
-                    // Outer translucent heat halo (~80m zone)
-                    drawCircle(
-                        color = baseColor.copy(alpha = 0.28f),
-                        radius = radiusPx * 1.45f,
-                        center = center
-                    )
-                    // Main circle fill
-                    drawCircle(
-                        color = baseColor.copy(alpha = 0.68f),
-                        radius = radiusPx,
-                        center = center
-                    )
-                    // Selection highlight or crisp border
-                    val isSelected = selectedCluster?.cellKey == cluster.cellKey
-                    drawCircle(
-                        color = if (isSelected) OrlaNavy else Color.White,
-                        radius = radiusPx,
-                        center = center,
-                        style = Stroke(width = if (isSelected) 6f else 3f)
-                    )
-                    // Solid center pill for counter legibility under bright sun
-                    drawCircle(
-                        color = if (cluster.count == 1) Color(0xFF9C6B00) else baseColor,
-                        radius = 20f,
-                        center = center
-                    )
-                    drawContext.canvas.nativeCanvas.drawText(
-                        cluster.count.toString(),
-                        center.x,
-                        center.y + 10f,
-                        countPaint
-                    )
-                }
-            }
-
-            // Top-left coordinate pill
+            // Top-left OSM + GPS status pill
             Surface(
-                color = OrlaSurfaceWhite.copy(alpha = 0.94f),
+                color = OrlaSurfaceWhite.copy(alpha = 0.95f),
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, OrlaOutline),
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(12.dp)
+                    .padding(10.dp)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.LocationOn,
                         contentDescription = null,
-                        tint = OrlaNavy,
+                        tint = if (userGps?.isRealGps == true) Color(0xFF087F3D) else OrlaNavy,
                         modifier = Modifier.size(16.dp)
                     )
+                    val gpsLabel = if (userGps?.isRealGps == true) {
+                        "OSM • GPS Real Ativo"
+                    } else {
+                        "OpenStreetMap • Matinhos/PR"
+                    }
                     Text(
-                        text = "Matinhos/PR • Células ~80m",
+                        text = gpsLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = OrlaInk
                     )
                 }
             }
 
-            // Right-side Zoom + Recenter controls (48dp touch targets)
-            Column(
+            // Right-side center on real GPS button (48dp touch target)
+            Surface(
+                shape = CircleShape,
+                color = OrlaSurfaceWhite,
+                shadowElevation = 3.dp,
+                border = BorderStroke(1.dp, OrlaNavy.copy(alpha = 0.35f)),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(10.dp)
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = OrlaSurfaceWhite,
-                    shadowElevation = 2.dp
+                IconButton(
+                    onClick = {
+                        onRequestCenterGps()
+                        val targetLat = userGps?.lat ?: OrlaConstants.DEFAULT_LAT
+                        val targetLng = userGps?.lng ?: OrlaConstants.DEFAULT_LNG
+                        webViewRef?.evaluateJavascript(
+                            "window.centerOrlaMap && window.centerOrlaMap($targetLat, $targetLng, 17);",
+                            null
+                        )
+                    },
+                    modifier = Modifier.testTag("map_recenter_gps")
                 ) {
-                    IconButton(
-                        onClick = { zoom = (zoom * 1.25f).coerceAtMost(3.2f) },
-                        modifier = Modifier.testTag("map_zoom_in")
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = "Aproximar mapa", tint = OrlaNavy)
-                    }
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = OrlaSurfaceWhite,
-                    shadowElevation = 2.dp
-                ) {
-                    IconButton(
-                        onClick = { zoom = (zoom / 1.25f).coerceAtLeast(0.6f) },
-                        modifier = Modifier.testTag("map_zoom_out")
-                    ) {
-                        Icon(Icons.Filled.Remove, contentDescription = "Afastar mapa", tint = OrlaNavy)
-                    }
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = OrlaSurfaceWhite,
-                    shadowElevation = 2.dp
-                ) {
-                    IconButton(
-                        onClick = { zoom = 1.15f; panX = 0f; panY = 0f },
-                        modifier = Modifier.testTag("map_recenter")
-                    ) {
-                        Icon(Icons.Filled.MyLocation, contentDescription = "Centralizar mapa", tint = OrlaNavy)
-                    }
+                    Icon(
+                        imageVector = Icons.Filled.MyLocation,
+                        contentDescription = "Centralizar no meu GPS real",
+                        tint = OrlaTeal
+                    )
                 }
             }
 
@@ -391,7 +263,7 @@ fun OrlaHeatmapCanvas(
                 border = BorderStroke(1.dp, OrlaOutline),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(10.dp)
+                    .padding(bottom = 10.dp, start = 10.dp, end = 10.dp)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -399,10 +271,25 @@ fun OrlaHeatmapCanvas(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     LegendDot(HeatYellow, "1 pedido")
-                    LegendDot(HeatOrange, "2–3 pedidos")
-                    LegendDot(HeatRed, "4+ pedidos")
+                    LegendDot(HeatOrange, "2–3")
+                    LegendDot(HeatRed, "4+")
+                    LegendDot(Color(0xFF0E7490), "Meu GPS")
                 }
             }
+        }
+
+        // Real GPS coordinate readout
+        userGps?.let { gps ->
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = if (gps.isRealGps) {
+                    "Posição GPS real: %.5f, %.5f (Leaflet + OpenStreetMap)".format(gps.lat, gps.lng)
+                } else {
+                    "Posição base: %.5f, %.5f • Toque no alvo para ativar GPS real".format(gps.lat, gps.lng)
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         // Selected cluster detail card
@@ -426,7 +313,7 @@ fun OrlaHeatmapCanvas(
                             color = OrlaNavy
                         )
                         Text(
-                            text = "%.4f, %.4f".format(cluster.lat, cluster.lng),
+                            text = "%.5f, %.5f".format(cluster.lat, cluster.lng),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -457,11 +344,11 @@ private fun LegendDot(color: Color, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
-                .size(12.dp)
+                .size(11.dp)
                 .clip(CircleShape)
                 .background(color)
         )
-        Spacer(Modifier.width(5.dp))
+        Spacer(Modifier.width(4.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
@@ -469,3 +356,102 @@ private fun LegendDot(color: Color, label: String) {
         )
     }
 }
+
+private fun buildLeafletHtml(lat: Double, lng: Double): String = """
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    html, body, #map { height: 100%; width: 100%; margin: 0; padding: 0; background: #e5eff2; }
+    .leaflet-control-attribution { font-size: 9px !important; background: rgba(255,255,255,0.85) !important; }
+    .cluster-pill {
+      display: flex; align-items: center; justify-content: center;
+      width: 34px; height: 34px; border-radius: 999px;
+      color: #ffffff; font-family: sans-serif; font-weight: 800; font-size: 14px;
+      border: 2.5px solid #ffffff; box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+    }
+    .gps-pulse {
+      width: 18px; height: 18px; border-radius: 999px;
+      background: #0e7490; border: 3px solid #ffffff;
+      box-shadow: 0 0 0 6px rgba(14,116,144,0.28);
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    (function() {
+      var map = L.map('map', { zoomControl: false }).setView([$lat, $lng], 16);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap'
+      }).addTo(map);
+      L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+      var clusterLayer = L.layerGroup().addTo(map);
+      var gpsMarker = null;
+      var gpsCircle = null;
+
+      window.centerOrlaMap = function(tLat, tLng, zoom) {
+        map.setView([tLat, tLng], zoom || 17, { animate: true });
+      };
+
+      window.updateOrlaMap = function(jsonStr, gpsLat, gpsLng, isRealGps) {
+        clusterLayer.clearLayers();
+        var items = [];
+        try { items = JSON.parse(jsonStr || '[]'); } catch(e) {}
+
+        items.forEach(function(c) {
+          var color = c.count >= 4 ? '#D62828' : (c.count >= 2 ? '#F26419' : '#B88600');
+          var fill = c.count >= 4 ? '#D62828' : (c.count >= 2 ? '#F26419' : '#F5B700');
+
+          L.circle([c.lat, c.lng], {
+            radius: 45,
+            color: '#ffffff',
+            weight: 2,
+            fillColor: fill,
+            fillOpacity: 0.42
+          }).on('click', function() {
+            if (window.OrlaBridge) window.OrlaBridge.onClusterClick(c.key);
+          }).addTo(clusterLayer);
+
+          var icon = L.divIcon({
+            className: '',
+            html: '<div class="cluster-pill" style="background:' + color + '">' + c.count + '</div>',
+            iconSize: [34, 34],
+            iconAnchor: [17, 17]
+          });
+          L.marker([c.lat, c.lng], { icon: icon })
+            .on('click', function() {
+              if (window.OrlaBridge) window.OrlaBridge.onClusterClick(c.key);
+            })
+            .addTo(clusterLayer);
+        });
+
+        if (gpsMarker) map.removeLayer(gpsMarker);
+        if (gpsCircle) map.removeLayer(gpsCircle);
+        if (isRealGps) {
+          gpsCircle = L.circle([gpsLat, gpsLng], {
+            radius: 28, color: '#0e7490', weight: 1.5, fillColor: '#0e7490', fillOpacity: 0.14
+          }).addTo(map);
+          gpsMarker = L.marker([gpsLat, gpsLng], {
+            icon: L.divIcon({
+              className: '',
+              html: '<div class="gps-pulse"></div>',
+              iconSize: [18, 18],
+              iconAnchor: [9, 9]
+            })
+          }).bindPopup('Sua posição GPS real').addTo(map);
+        }
+      };
+
+      if (window.OrlaBridge) window.OrlaBridge.notifyReady();
+    })();
+  </script>
+</body>
+</html>
+""".trimIndent()

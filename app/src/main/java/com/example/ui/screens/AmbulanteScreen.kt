@@ -79,12 +79,26 @@ fun AmbulanteScreen(
     ambulantes: List<AmbulanteEntity>,
     activeAmbulanteId: String,
     recentPings: List<PingDemandaEntity>,
+    userGps: com.example.util.GeoPointResult?,
     buildClusters: (List<PingDemandaEntity>, String?) -> List<HeatmapCluster>,
     onSelectAmbulante: (String) -> Unit,
     onSimularPing: (CategoriaOrla) -> Unit,
+    onRequestGps: () -> Unit,
     onPopularDemo: () -> Unit,
     onTrocarPerfil: () -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val locationLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        onRequestGps()
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (com.example.util.LocationHelper.hasLocationPermission(context)) {
+            onRequestGps()
+        }
+    }
+
     var selectedTab by remember { mutableIntStateOf(0) }
     var filterOnlyMyCategory by remember { mutableStateOf(false) }
     var selectedCluster by remember { mutableStateOf<HeatmapCluster?>(null) }
@@ -228,7 +242,20 @@ fun AmbulanteScreen(
                     OrlaHeatmapCanvas(
                         clusters = clusters,
                         selectedCluster = selectedCluster,
-                        onClusterSelected = { selectedCluster = it }
+                        userGps = userGps,
+                        onClusterSelected = { selectedCluster = it },
+                        onRequestCenterGps = {
+                            if (com.example.util.LocationHelper.hasLocationPermission(context)) {
+                                onRequestGps()
+                            } else {
+                                locationLauncher.launch(
+                                    arrayOf(
+                                        android.Manifest.permission.ACCESS_FINE_LOCATION,
+                                        android.Manifest.permission.ACCESS_COARSE_LOCATION
+                                    )
+                                )
+                            }
+                        }
                     )
 
                     Row(

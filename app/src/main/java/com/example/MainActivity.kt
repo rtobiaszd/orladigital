@@ -57,6 +57,7 @@ fun OrlaDigitalApp(viewModel: OrlaViewModel = viewModel()) {
     val publicScanResult by viewModel.publicScanResult.collectAsStateWithLifecycle()
     val publicScanNotFound by viewModel.publicScanNotFound.collectAsStateWithLifecycle()
     val fiscalScanResult by viewModel.fiscalScanResult.collectAsStateWithLifecycle()
+    val currentGps by viewModel.currentGps.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -129,9 +130,11 @@ fun OrlaDigitalApp(viewModel: OrlaViewModel = viewModel()) {
                     ambulantes = ambulantes,
                     activeAmbulanteId = prefs.activeAmbulanteId,
                     recentPings = recentPings,
+                    userGps = currentGps,
                     buildClusters = viewModel::agruparPingsEmCelulas,
                     onSelectAmbulante = viewModel::selecionarAmbulanteAtivo,
                     onSimularPing = viewModel::simularPingHeatmap,
+                    onRequestGps = viewModel::refreshGpsLocation,
                     onPopularDemo = viewModel::popularDadosDemo,
                     onTrocarPerfil = { viewModel.selecionarPerfil(PerfilUsuario.NONE) }
                 )
