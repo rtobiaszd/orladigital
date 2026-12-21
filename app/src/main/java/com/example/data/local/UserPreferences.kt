@@ -32,8 +32,9 @@ class UserPreferences(private val context: Context) {
     }
 
     val prefsFlow: Flow<OrlaPrefsState> = context.orlaDataStore.data.map { prefs ->
+        val stored = PerfilUsuario.fromKey(prefs[Keys.PERFIL])
         OrlaPrefsState(
-            perfil = PerfilUsuario.fromKey(prefs[Keys.PERFIL]),
+            perfil = if (stored == PerfilUsuario.NONE) PerfilUsuario.VERANISTA else stored,
             municipioId = prefs[Keys.MUNICIPIO_ID] ?: OrlaConstants.DEFAULT_MUNICIPIO_ID,
             cooldownUntilMs = prefs[Keys.COOLDOWN_UNTIL] ?: 0L,
             lastSyncMs = prefs[Keys.LAST_SYNC] ?: 0L,

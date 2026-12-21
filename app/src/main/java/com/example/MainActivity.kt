@@ -12,8 +12,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.credentials.CredentialManager
@@ -60,6 +62,7 @@ fun OrlaDigitalApp(viewModel: OrlaViewModel = viewModel()) {
     val currentGps by viewModel.currentGps.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
+    var showLoginScreen by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         attemptSilentGoogleSignIn(context, credentialManager, scope) {}
@@ -72,38 +75,46 @@ fun OrlaDigitalApp(viewModel: OrlaViewModel = viewModel()) {
         }
     }
 
-    // Back handling when inside a profile sub-screen returns to profile selection
-    if (prefs.perfil != PerfilUsuario.NONE) {
+    // Back handling returns to the main Veranista view
+    if (showLoginScreen || prefs.perfil == PerfilUsuario.AMBULANTE || prefs.perfil == PerfilUsuario.FISCAL) {
         BackHandler {
-            if (fiscalScanResult != null) {
-                viewModel.limparResultadoFiscal()
-            } else {
-                viewModel.selecionarPerfil(PerfilUsuario.NONE)
+            when {
+                fiscalScanResult != null -> viewModel.limparResultadoFiscal()
+                showLoginScreen -> showLoginScreen = false
+                else -> viewModel.selecionarPerfil(PerfilUsuario.VERANISTA)
             }
         }
     }
 
-    when (prefs.perfil) {
-        PerfilUsuario.NONE -> {
-            Scaffold(
-                modifier = Modifier.fillMaxSize(),
-                snackbarHost = { SnackbarHost(snackbarHostState) }
-            ) { padding ->
-                SelecaoPerfilScreen(
-                    currentUser = currentUser,
-                    ambulantesCount = ambulantes.size,
-                    pingsCount = recentPings.size,
-                    logsCount = logs.size,
-                    isBusy = isBusy,
-                    contentPadding = padding,
-                    onSelectPerfil = viewModel::selecionarPerfil,
-                    onPopularDemo = viewModel::popularDadosDemo,
-                    onAuthFeedback = viewModel::showFeedback
-                )
-            }
+    if (showLoginScreen) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            snackbarHost = { SnackbarHost(snackbarHostState) }
+        ) { padding ->
+            SelecaoPerfilScreen(
+                currentUser = currentUser,
+                ambulantesCount = ambulantes.size,
+                pingsCount = recentPings.size,
+                logsCount = logs.size,
+                isBusy = isBusy,
+                contentPadding = padding,
+                onSelectPerfil = { selected ->
+                    showLoginScreen = false
+                    viewModel.selecionarPerfil(selected)
+                },
+                onVoltarVeranista = {
+                    showLoginScreen = false
+                    viewModel.selecionarPerfil(PerfilUsuario.VERANISTA)
+                },
+                onPopularDemo = viewModel::popularDadosDemo,
+                onAuthFeedback = viewModel::showFeedback
+            )
         }
+        return
+    }
 
-        PerfilUsuario.VERANISTA -> {
+    when (prefs.perfil) {
+        PerfilUsuario.NONE, PerfilUsuario.VERANISTA -> {
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 snackbarHost = { SnackbarHost(snackbarHostState) }
@@ -116,7 +127,7 @@ fun OrlaDigitalApp(viewModel: OrlaViewModel = viewModel()) {
                     onEnviarPing = viewModel::enviarPingVeranista,
                     onConsultarQr = viewModel::consultarQrPublico,
                     onLimparQr = viewModel::limparConsultaPublica,
-                    onTrocarPerfil = { viewModel.selecionarPerfil(PerfilUsuario.NONE) }
+                    onAbrirLogin = { showLoginScreen = true }
                 )
             }
         }
@@ -136,7 +147,10 @@ fun OrlaDigitalApp(viewModel: OrlaViewModel = viewModel()) {
                     onSimularPing = viewModel::simularPingHeatmap,
                     onRequestGps = viewModel::refreshGpsLocation,
                     onPopularDemo = viewModel::popularDadosDemo,
-                    onTrocarPerfil = { viewModel.selecionarPerfil(PerfilUsuario.NONE) }
+                    onTrocarPerfil = {
+                        viewModel.selecionarPerfil(PerfilUsuario.VERANISTA)
+                        showLoginScreen = true
+                    }
                 )
             }
         }
@@ -156,7 +170,10 @@ fun OrlaDigitalApp(viewModel: OrlaViewModel = viewModel()) {
                     onLimparResultado = viewModel::limparResultadoFiscal,
                     onRegistrarAbordagem = viewModel::registrarAbordagemFiscal,
                     onSincronizarAgora = viewModel::sincronizarAgora,
-                    onTrocarPerfil = { viewModel.selecionarPerfil(PerfilUsuario.NONE) }
+                    onTrocarPerfil = {
+                        viewModel.selecionarPerfil(PerfilUsuario.VERANISTA)
+                        showLoginScreen = true
+                    }
                 )
             }
         }

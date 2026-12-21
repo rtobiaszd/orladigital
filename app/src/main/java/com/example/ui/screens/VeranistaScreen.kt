@@ -95,7 +95,7 @@ fun VeranistaScreen(
     onEnviarPing: (CategoriaOrla, String) -> Unit,
     onConsultarQr: (String) -> Unit,
     onLimparQr: () -> Unit,
-    onTrocarPerfil: () -> Unit
+    onAbrirLogin: () -> Unit
 ) {
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -138,29 +138,35 @@ fun VeranistaScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Veranista", style = MaterialTheme.typography.titleLarge)
+                        Text("Orla Digital", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            "Orla Digital • Matinhos/PR",
+                            "Veranista • Matinhos/PR",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFFD5EAF2)
                         )
-                    }
-                },
-                actions = {
-                    TextButton(
-                        onClick = onTrocarPerfil,
-                        colors = ButtonDefaults.textButtonColors(contentColor = OrlaSurfaceWhite),
-                        modifier = Modifier.testTag("trocar_perfil_button")
-                    ) {
-                        Icon(Icons.Filled.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Perfil")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = OrlaNavy,
                     titleContentColor = OrlaSurfaceWhite
                 )
+            )
+        },
+        floatingActionButton = {
+            androidx.compose.material3.ExtendedFloatingActionButton(
+                onClick = onAbrirLogin,
+                containerColor = OrlaNavy,
+                contentColor = OrlaSurfaceWhite,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Filled.VerifiedUser,
+                        contentDescription = null
+                    )
+                },
+                text = {
+                    Text("Login", fontWeight = FontWeight.Bold)
+                },
+                modifier = Modifier.testTag("veranista_login_fab")
             )
         }
     ) { padding ->
@@ -192,7 +198,7 @@ fun VeranistaScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 92.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 if (selectedTab == 0) {

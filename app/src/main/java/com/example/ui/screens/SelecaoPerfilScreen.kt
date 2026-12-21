@@ -86,6 +86,7 @@ fun SelecaoPerfilScreen(
     isBusy: Boolean,
     contentPadding: PaddingValues,
     onSelectPerfil: (PerfilUsuario) -> Unit,
+    onVoltarVeranista: () -> Unit,
     onPopularDemo: () -> Unit,
     onAuthFeedback: (String) -> Unit
 ) {
@@ -109,6 +110,22 @@ fun SelecaoPerfilScreen(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Back to Veranista row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Start
+            ) {
+                TextButton(
+                    onClick = onVoltarVeranista,
+                    colors = ButtonDefaults.textButtonColors(contentColor = OrlaNavy),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("voltar_veranista_button")
+                ) {
+                    Text("← Voltar para Veranista", fontWeight = FontWeight.Bold)
+                }
+            }
+
             // Coastal Hero Banner with crisp scrim
             Surface(
                 shape = RoundedCornerShape(26.dp),
@@ -116,7 +133,7 @@ fun SelecaoPerfilScreen(
                 color = OrlaNavy,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Box(modifier = Modifier.height(190.dp)) {
+                Box(modifier = Modifier.height(168.dp)) {
                     Image(
                         painter = painterResource(id = R.drawable.hero_orla_beach_1797810768307),
                         contentDescription = "Orla ensolarada de Matinhos/PR",
@@ -131,7 +148,7 @@ fun SelecaoPerfilScreen(
                                     colors = listOf(
                                         Color(0x33032636),
                                         Color(0xCC032636),
-                                        Color(0xF0032636)
+                                        Color(0xF2032636)
                                     )
                                 )
                             )
@@ -170,12 +187,12 @@ fun SelecaoPerfilScreen(
                             .padding(18.dp)
                     ) {
                         Text(
-                            text = "Orla Digital",
+                            text = "Acesso Equipe",
                             style = MaterialTheme.typography.displayLarge,
                             color = OrlaSurfaceWhite
                         )
                         Text(
-                            text = "Alto contraste para operação sob sol forte na areia.",
+                            text = "Entre com sua conta e escolha Ambulante ou Fiscal Municipal.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color(0xFFE3F2F8)
                         )
@@ -183,17 +200,17 @@ fun SelecaoPerfilScreen(
                 }
             }
 
-            // Compact Cloud Sync / Google Sign-In Status Bar
+            // Google Sign-In Status Bar
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = OrlaSurfaceWhite,
-                border = BorderStroke(1.dp, if (currentUser != null) StatusRegularGreen else OrlaOutline),
+                border = BorderStroke(1.5.dp, if (currentUser != null) StatusRegularGreen else OrlaNavy),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -205,17 +222,17 @@ fun SelecaoPerfilScreen(
                         Icon(
                             imageVector = if (currentUser != null) Icons.Filled.CloudDone else Icons.Filled.CloudOff,
                             contentDescription = null,
-                            tint = if (currentUser != null) StatusRegularGreen else OrlaInkMuted,
+                            tint = if (currentUser != null) StatusRegularGreen else OrlaNavy,
                             modifier = Modifier.size(22.dp)
                         )
                         Column {
                             Text(
-                                text = if (currentUser != null) "Sincronização Nuvem Ativa" else "Modo Offline-First (Room)",
+                                text = if (currentUser != null) "Conectado com Google" else "Login Google (Nuvem)",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = OrlaInk
                             )
                             Text(
-                                text = currentUser?.email ?: "Entre com Google para sincronizar no Firestore",
+                                text = currentUser?.email ?: "Opcional no modo offline-first (Room)",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = OrlaInkMuted
                             )
@@ -275,27 +292,15 @@ fun SelecaoPerfilScreen(
 
             // Section Title
             Text(
-                text = "Escolha seu perfil de acesso",
+                text = "Escolha sua opção de acesso",
                 style = MaterialTheme.typography.titleLarge,
                 color = OrlaInk,
                 modifier = Modifier.padding(top = 4.dp)
             )
 
-            // 3 Large High-Contrast Profile Cards
-            PerfilRoleCard(
-                title = "Veranista",
-                subtitle = "Pedir milho, coco, pastel na areia em 1 toque e ler QR Code público.",
-                badge = "Rápido • Sem senha",
-                icon = Icons.Filled.WbSunny,
-                accentColor = OrlaSun,
-                containerColor = OrlaSunContainer,
-                testTag = "perfil_veranista_button",
-                onClick = { onSelectPerfil(PerfilUsuario.VERANISTA) }
-            )
-
             PerfilRoleCard(
                 title = "Ambulante Regularizado",
-                subtitle = "Mapa de calor dos últimos 20 min (~80m) e Carteirinha Digital com QR Code.",
+                subtitle = "Mapa de calor OpenStreetMap (20 min, ~80m) e Carteirinha Digital com QR Code.",
                 badge = "Demanda em tempo real",
                 icon = Icons.Filled.Storefront,
                 accentColor = OrlaTeal,

@@ -107,7 +107,23 @@ jobs:
                     "package_name": "com.aistudio.orladigital.mtnprx"
                   }
                 },
-                "api_key": [{ "current_key": "AIzaSyMockKeyForCIBuildOnly000000000" }]
+                "oauth_client": [
+                  {
+                    "client_id": "000000000000-mockci.apps.googleusercontent.com",
+                    "client_type": 3
+                  }
+                ],
+                "api_key": [{ "current_key": "AIzaSyMockKeyForCIBuildOnly000000000" }],
+                "services": {
+                  "appinvite_service": {
+                    "other_platform_oauth_client": [
+                      {
+                        "client_id": "000000000000-mockci.apps.googleusercontent.com",
+                        "client_type": 3
+                      }
+                    ]
+                  }
+                }
               }
             ],
             "configuration_version": "1"
@@ -122,10 +138,23 @@ jobs:
         working-directory: ${{ steps.paths.outputs.dir }}
         run: |
           chmod +x gradlew || true
-          if [ -x ./gradlew ]; then
-            ./gradlew assembleDebug --no-daemon --stacktrace
-          else
-            gradle assembleDebug --no-daemon --stacktrace
+          BUILD_CMD="./gradlew"
+          if [ ! -x ./gradlew ]; then
+            BUILD_CMD="gradle"
+          fi
+          set +e
+          "$BUILD_CMD" :app:assembleDebug \
+            --no-daemon \
+            --max-workers=2 \
+            -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
+            2>&1 | tee /tmp/gradle-build.log
+          BUILD_EXIT=${PIPESTATUS[0]}
+          set -e
+          if [ "$BUILD_EXIT" -ne 0 ]; then
+            echo ""
+            echo "=== RESUMO DO ERRO GRADLE ==="
+            grep -E "^e: |ERROR:|FAILURE:|What went wrong:|Caused by:|Execution failed" /tmp/gradle-build.log | head -n 60 || true
+            exit "$BUILD_EXIT"
           fi
 
       - name: Rename APK artifact
